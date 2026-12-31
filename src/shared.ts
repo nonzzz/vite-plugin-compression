@@ -1,3 +1,4 @@
+import type { BigIntStats } from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 import type { FileNameFunctionMetadata } from './interface'
@@ -52,6 +53,25 @@ export function stringToBytes(b: string | Uint8Array) {
 }
 
 export function noop() {}
+
+const NS_PER_MS = BigInt(1e6)
+
+// fs.utimes takes seconds as a double, and a double this far from 1970 moves in steps of about
+// 240 nanoseconds. Nanoseconds do not fit in it, and microseconds do not survive it: a time
+// given as .488241 is stored as .488240 about half the time on Linux (Node 24), and as .4882416
+// on Windows, where the file time is computed in doubles once more.
+// Milliseconds survive. The quarter microsecond keeps the double nearest to a millisecond,
+// which is below it as often as above, from being cut to the microsecond before it.
+// A Date cannot be used either: the ones in a stat result are rounded to the nearest
+// millisecond, so a time in the last half millisecond of a second becomes the next second.
+function toSeconds(ns: bigint) {
+  return Number(ns / NS_PER_MS) / 1e3 + 25e-8
+}
+
+// Give a file the access and modification times of another, to the millisecond.
+export function setFileTimes(file: string, times: Pick<BigIntStats, 'atimeNs' | 'mtimeNs'>) {
+  return fsp.utimes(file, toSeconds(times.atimeNs), toSeconds(times.mtimeNs))
+}
 
 export function captureViteLogger() {
   const msgs: string[] = []

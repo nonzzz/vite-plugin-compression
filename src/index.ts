@@ -18,7 +18,7 @@ import type {
   ViteTarballPluginOptions,
   defineAliasAlgorithmResult
 } from './interface'
-import { captureViteLogger, len, noop, readAll, replaceFileName, slash, stringToBytes } from './shared'
+import { captureViteLogger, len, noop, readAll, replaceFileName, setFileTimes, slash, stringToBytes } from './shared'
 import { createConcurrentQueue } from './task'
 
 const VITE_COMPRESSION_PLUGIN = 'vite-plugin-compression'
@@ -266,7 +266,11 @@ function compression(
     return (z.highMemory && highMemQueue) ? highMemQueue : normalQueue
   }
 
-  const generateBundle: GenerateBundle = async function handler(_, bundles) {
+  // What generateBundle emits is written by the bundler, so a compressed file can only be given
+  // the times of its source in writeBundle. Path of the compressed file -> path of its source.
+  const emitted = new Map<string, string>()
+
+  const generateBundle: GenerateBundle = async function handler({ dir: outDir }, bundles) {
     for (const fileName in bundles) {
       if (!filter(fileName)) { continue }
       const bundle = bundles[fileName]
@@ -289,6 +293,9 @@ function compression(
             if (deleteOriginalAssets || fileName === name) { Reflect.deleteProperty(bundles, fileName) }
           }
           this.emitFile({ type: 'asset', fileName: name, source: compressed })
+          if (outDir && name !== fileName && !deleteOriginalAssets) {
+            emitted.set(path.join(outDir, name), path.join(outDir, fileName))
+          }
         })
       }
     }
@@ -335,6 +342,19 @@ function compression(
       })
       return staticFilesReady
     },
+    async writeBundle({ dir: outDir }, bundles) {
+      if (!outDir) { return }
+      await Promise.all(
+        Object.keys(bundles).map(async (name) => {
+          const file = path.join(outDir, name)
+          const source = emitted.get(file)
+          if (!source) { return }
+          emitted.delete(file)
+          const stat = await fsp.stat(source, { bigint: true }).catch(noop)
+          if (stat) { await setFileTimes(file, stat).catch(noop) }
+        })
+      )
+    },
     async closeBundle() {
       await staticFilesReady
       const compressedMessages: Array<{ dest: string, file: string, size: number }> = []
@@ -347,12 +367,12 @@ function compression(
           pluginContext.staticOutputs.add(normalizedFile)
         }
 
-        const stat = await fsp.stat(filePath)
+        const stat = await fsp.stat(filePath, { bigint: true })
         if (!stat) { return }
 
         if (!filter(filePath)) { return }
 
-        const { size } = stat
+        const size = Number(stat.size)
         if (size < threshold) {
           return
         }
@@ -369,6 +389,7 @@ function compression(
         const outputPath = path.join(dest, name)
 
         await fsp.writeFile(outputPath, compressed)
+        await setFileTimes(outputPath, stat).catch(noop)
 
         if (!pluginContext.staticOutputs.has(normalizedName)) {
           pluginContext.staticOutputs.add(normalizedName)

@@ -237,6 +237,8 @@ compression({
 
 After building your project with compressed assets, you need to configure your web server to serve these pre-compressed files.
 
+Each compressed file is given the modification time of the file it was made from, to the millisecond. The `gzip`, `brotli` and `zstd` commands do the same, and nginx [recommends](https://nginx.org/en/docs/http/ngx_http_gzip_static_module.html#gzip_static) that the two times be equal.
+
 ### Nginx Configuration
 
 ```nginx
