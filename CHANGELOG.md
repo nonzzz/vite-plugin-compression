@@ -1,3 +1,12 @@
+## 2.6.0
+
+- Compressed files (`.gz`, `.br`, `.zst`) now take the access and modification times of the file they were made from, to the millisecond. Before, they got the time they were written.
+- Servers that read `Last-Modified` from the file they send, such as nginx `gzip_static`, now return the same date for a resource whichever encoding is served.
+- Applies to both bundled files and files copied from the public directory. With `deleteOriginalAssets`, a bundled file has no source on disk and keeps its write time; a public file takes the time its source had before it was removed.
+- No new option.
+
+@mreiden
+
 ## 2.5.4
 
 - Fix `generateBundle`
