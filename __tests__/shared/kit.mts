@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process'
 import fs from 'fs'
 import { create, destroy as _destory } from 'memdisk'
 import os from 'os'
@@ -22,11 +23,32 @@ export function sleep(delay: number) {
 
 const namespace = 'compression-suite-'
 
+// On Linux memdisk unmounts its disk and leaves the mount point, an empty directory that
+// belongs to root. On the next run it takes that directory for a disk, and nothing can be
+// written to it. A mount point with nothing mounted on it is on the device of its parent.
+function isLeftoverMountPoint(dir: string) {
+  return process.platform === 'linux' && fs.statSync(dir).dev === fs.statSync(path.dirname(dir)).dev
+}
+
+function removeMountPoint(dir: string) {
+  try {
+    fs.rmdirSync(dir)
+  } catch {
+    execFileSync('sudo', ['rmdir', dir], { stdio: 'ignore' })
+  }
+}
+
 export function createDisk(p: string) {
+  const name = namespace + p
+  const size = 64 * 1024 * 1024
   let memoryDisk = true
   let dir: string
   try {
-    dir = create.sync(namespace + p, 64 * 1024 * 1024, { quiet: false })
+    dir = create.sync(name, size, { quiet: false })
+    if (isLeftoverMountPoint(dir)) {
+      removeMountPoint(dir)
+      dir = create.sync(name, size, { quiet: false })
+    }
   } catch {
     memoryDisk = false
     dir = fs.mkdtempSync(path.join(os.tmpdir(), `${namespace}${p}-`))
@@ -38,6 +60,7 @@ export function createDisk(p: string) {
   const destroy = () => {
     if (memoryDisk) {
       _destory.sync(dir, { quiet: false })
+      if (isLeftoverMountPoint(dir)) { removeMountPoint(dir) }
     } else {
       fs.rmSync(dir, { recursive: true, force: true })
     }
