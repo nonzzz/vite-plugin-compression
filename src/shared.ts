@@ -76,7 +76,7 @@ export function setFileTimes(file: string, times: Pick<BigIntStats, 'atimeNs' | 
 export function captureViteLogger() {
   const msgs: string[] = []
 
-  const originalStdWrite = process.stdout.write.bind(process.stdout) as typeof process.stdout.write
+  const originalStdWrite = process.stdout.write.bind(process.stdout)
 
   const cleanup = () => process.stdout.write = originalStdWrite
 
@@ -88,7 +88,7 @@ export function captureViteLogger() {
       msgs.push(str)
       return false
     }
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-return
+
     return originalStdWrite.apply(this, args)
   }
 

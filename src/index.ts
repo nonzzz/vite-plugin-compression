@@ -344,16 +344,18 @@ function compression(
     },
     async writeBundle({ dir: outDir }, bundles) {
       if (!outDir) { return }
-      await Promise.all(
-        Object.keys(bundles).map(async (name) => {
-          const file = path.join(outDir, name)
-          const source = emitted.get(file)
-          if (!source) { return }
-          emitted.delete(file)
+      const queue = createConcurrentQueue(MAX_CONCURRENT)
+      for (const name of Object.keys(bundles)) {
+        const file = path.join(outDir, name)
+        const source = emitted.get(file)
+        if (!source) { continue }
+        emitted.delete(file)
+        queue.enqueue(async () => {
           const stat = await fsp.stat(source, { bigint: true }).catch(noop)
           if (stat) { await setFileTimes(file, stat).catch(noop) }
         })
-      )
+      }
+      await queue.wait()
     },
     async closeBundle() {
       await staticFilesReady
